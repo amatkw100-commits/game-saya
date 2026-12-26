@@ -1,0 +1,1116 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Berandalan Sekolah Simulator 3D</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js r128 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700;900&family=Space+Mono:wght@700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #020617;
+            font-family: 'Inter', sans-serif;
+            overflow: hidden;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        /* Container terkunci 16:9 responsif */
+        #game-frame {
+            position: relative;
+            width: 100%;
+            max-width: 100vw;
+            max-height: 100vh;
+            aspect-ratio: 16 / 9;
+            background: #38bdf8;
+            overflow: hidden;
+            box-shadow: 0 25px 60px -12px rgba(0, 0, 0, 0.85);
+            border: 2px solid #334155;
+            border-radius: 12px;
+        }
+        @media (max-aspect-ratio: 16/9) {
+            #game-frame {
+                width: 100vw;
+                height: auto;
+                border-radius: 0;
+                border-left: none;
+                border-right: none;
+            }
+        }
+        @media (min-aspect-ratio: 16/9) {
+            #game-frame {
+                height: 100vh;
+                width: auto;
+            }
+        }
+        canvas {
+            display: block;
+            width: 100% !important;
+            height: 100% !important;
+        }
+        .font-mono-custom {
+            font-family: 'Space Mono', monospace;
+        }
+        /* Gaya komik ringan untuk HUD */
+        .comic-box {
+            background: rgba(15, 23, 42, 0.78);
+            backdrop-filter: blur(6px);
+            border: 2px solid rgba(255, 255, 255, 0.18);
+            box-shadow: 0 4px 0 rgba(0, 0, 0, 0.45);
+        }
+        .comic-btn {
+            border: 2.5px solid #0f172a;
+            box-shadow: 0 4px 0 #0f172a;
+            transition: transform 0.08s ease, box-shadow 0.08s ease, opacity 0.2s;
+        }
+        .comic-btn:active {
+            transform: translateY(3px);
+            box-shadow: 0 1px 0 #0f172a;
+        }
+        @keyframes toastPop {
+            0% { opacity: 0; transform: translate(-50%, -14px) scale(0.92); }
+            15% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+            85% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+            100% { opacity: 0; transform: translate(-50%, -10px) scale(0.95); }
+        }
+        .toast-anim {
+            animation: toastPop 2.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        /* Joystick styles */
+        #joystick-zone {
+            position: absolute;
+            left: 3.5%;
+            bottom: 6%;
+            width: clamp(92px, 14vw, 136px);
+            height: clamp(92px, 14vw, 136px);
+            border-radius: 9999px;
+            background: rgba(15, 23, 42, 0.35);
+            border: 3px solid rgba(255, 255, 255, 0.35);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 20;
+            cursor: grab;
+        }
+        #joystick-knob {
+            width: 42%;
+            height: 42%;
+            border-radius: 9999px;
+            background: linear-gradient(135deg, #f8fafc, #cbd5e1);
+            border: 3px solid #0f172a;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.45);
+            pointer-events: none;
+            transform: translate(0px, 0px);
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-frame">
+        <!-- Container Canvas 3D -->
+        <div id="canvas-container" class="absolute inset-0 w-full h-full"></div>
+
+        <!-- Toast Notifikasi Melayang (Atas Tengah) -->
+        <div id="toast-container" class="absolute top-3 left-1/2 -translate-x-1/2 z-30 pointer-events-none flex flex-col items-center gap-1.5 w-[60%] max-w-md"></div>
+
+        <!-- HUD Pojok Kiri Atas -->
+        <div class="absolute top-[3.5%] left-[2.5%] z-20 comic-box rounded-xl px-3 py-2 text-white max-w-[260px]">
+            <div class="flex items-center gap-2">
+                <span class="bg-red-600 text-white text-[10px] font-black px-1.5 py-0.5 rounded uppercase tracking-wider">SMA GARUDA</span>
+                <span id="hud-daytime" class="text-[10px] font-mono-custom text-amber-300 font-bold">HARI 1 • PAGI</span>
+            </div>
+            <div id="hud-rank" class="text-xs sm:text-sm font-black mt-0.5 leading-tight text-white">Anak Baru</div>
+            <div id="hud-money" class="text-sm sm:text-base font-black text-emerald-400 font-mono-custom leading-tight">Rp 25.000</div>
+        </div>
+
+        <!-- HUD Pojok Kanan Atas -->
+        <div class="absolute top-[3.5%] right-[2.5%] z-20 comic-box rounded-xl px-3 py-2 text-white w-[185px] sm:w-[225px]">
+            <div class="flex justify-between items-center mb-1.5">
+                <span class="text-[10px] font-black tracking-wider text-slate-300 uppercase">STATUS</span>
+                <div class="flex gap-1.5">
+                    <button id="btn-mute" onclick="toggleSound()" title="Suara" class="bg-slate-700 hover:bg-slate-600 text-white text-[11px] px-1.5 py-0.5 rounded border border-slate-500">🔊</button>
+                    <button onclick="resetGame()" title="Restart" class="bg-red-600 hover:bg-red-500 text-white text-[11px] px-1.5 py-0.5 rounded border border-red-400">↺</button>
+                </div>
+            </div>
+            <div class="space-y-1.5 text-[10px] font-bold">
+                <!-- Reputasi -->
+                <div class="flex items-center gap-1.5">
+                    <span class="w-4 text-center">👑</span>
+                    <div class="flex-1 bg-slate-950 h-2.5 rounded-full overflow-hidden border border-slate-700">
+                        <div id="bar-rep" class="bg-amber-400 h-full transition-all duration-200" style="width: 15%"></div>
+                    </div>
+                    <span id="val-rep" class="w-6 text-right font-mono-custom text-amber-300">15</span>
+                </div>
+                <!-- Stamina -->
+                <div class="flex items-center gap-1.5">
+                    <span class="w-4 text-center">⚡</span>
+                    <div class="flex-1 bg-slate-950 h-2.5 rounded-full overflow-hidden border border-slate-700">
+                        <div id="bar-stamina" class="bg-sky-400 h-full transition-all duration-200" style="width: 100%"></div>
+                    </div>
+                    <span id="val-stamina" class="w-6 text-right font-mono-custom text-sky-300">100</span>
+                </div>
+                <!-- Mood -->
+                <div class="flex items-center gap-1.5">
+                    <span class="w-4 text-center">😎</span>
+                    <div class="flex-1 bg-slate-950 h-2.5 rounded-full overflow-hidden border border-slate-700">
+                        <div id="bar-mood" class="bg-emerald-400 h-full transition-all duration-200" style="width: 80%"></div>
+                    </div>
+                    <span id="val-mood" class="w-6 text-right font-mono-custom text-emerald-300">80</span>
+                </div>
+                <!-- Kecurigaan BK -->
+                <div class="flex items-center gap-1.5">
+                    <span class="w-4 text-center">🚨</span>
+                    <div class="flex-1 bg-slate-950 h-2.5 rounded-full overflow-hidden border border-slate-700">
+                        <div id="bar-bk" class="bg-red-500 h-full transition-all duration-200" style="width: 10%"></div>
+                    </div>
+                    <span id="val-bk" class="w-6 text-right font-mono-custom text-red-400">10</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Warning Alert saat dikejar Guru BK -->
+        <div id="bk-alert" class="hidden absolute bottom-[22%] left-1/2 -translate-x-1/2 z-20 bg-red-600/95 text-white font-black text-xs sm:text-sm px-4 py-1.5 rounded-full border-2 border-white shadow-lg animate-pulse pointer-events-none">
+            ⚠️ AWAS! GURU BK MELIHATMU!
+        </div>
+
+        <!-- Virtual Joystick (Kiri Bawah) -->
+        <div id="joystick-zone" title="Gerak (WASD / Arrow)">
+            <div id="joystick-knob"></div>
+        </div>
+
+        <!-- Tombol Aksi & Lari (Kanan Bawah) -->
+        <div class="absolute right-[3.5%] bottom-[6%] z-20 flex items-end gap-3">
+            <!-- Tombol Lari -->
+            <button id="btn-sprint" class="comic-btn w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-[10px] sm:text-xs flex flex-col items-center justify-center leading-none">
+                <span class="text-base sm:text-lg">💨</span>
+                <span>LARI</span>
+            </button>
+            <!-- Tombol Aksi Kontekstual -->
+            <button id="btn-action" onclick="triggerAction()" disabled class="comic-btn w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-slate-500 text-white font-black text-xs sm:text-sm flex flex-col items-center justify-center text-center leading-tight opacity-60 px-1">
+                <span class="text-xl sm:text-2xl mb-0.5" id="action-icon">✋</span>
+                <span id="action-label" class="text-[10px] sm:text-[11px] uppercase">AKSI</span>
+            </button>
+        </div>
+
+        <!-- Hint Kontrol Desktop Ringkas -->
+        <div class="hidden md:flex absolute bottom-2 left-1/2 -translate-x-1/2 z-10 bg-black/45 text-white/80 text-[10px] font-mono-custom px-3 py-1 rounded-full gap-3 pointer-events-none">
+            <span>WASD / Panah: Gerak</span>
+            <span>Shift: Lari</span>
+            <span>E / Spasi: Aksi</span>
+        </div>
+
+        <!-- Overlay Start Screen -->
+        <div id="start-overlay" class="absolute inset-0 z-40 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+            <div class="max-w-lg w-full bg-slate-900 border-4 border-amber-400 rounded-2xl p-6 text-center shadow-2xl">
+                <span class="inline-block bg-red-600 text-white text-xs font-black px-3 py-1 rounded-full uppercase tracking-widest mb-2">SMA GARUDA 3D</span>
+                <h1 class="text-2xl sm:text-4xl font-black text-white tracking-tight mb-2">
+                    BERANDALAN <span class="text-amber-400">SEKOLAH</span>
+                </h1>
+                <p class="text-slate-300 text-xs sm:text-sm leading-relaxed mb-5">
+                    Jelajahi halaman sekolah 3D! Mampir ke <b class="text-orange-400">Kantin Bu Sri</b>, nongkrong di <b class="text-lime-400">Pohon Belakang</b>, cari duit di <b class="text-amber-300">Parkiran</b>, atau pura-pura rajin di <b class="text-sky-400">Kelas</b>. Hindari patroli <b class="text-red-400">Guru BK</b>!
+                </p>
+                <div class="grid grid-cols-3 gap-2 text-[11px] text-slate-300 bg-slate-800/80 rounded-xl p-3 mb-5 border border-slate-700">
+                    <div><div class="text-lg">🕹️</div><b>Joystick / WASD</b></div>
+                    <div><div class="text-lg">💨</div><b>LARI / Shift</b></div>
+                    <div><div class="text-lg">✋</div><b>AKSI / E</b></div>
+                </div>
+                <button onclick="startGame()" class="comic-btn w-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-base sm:text-lg py-3 rounded-xl uppercase tracking-wider">
+                    MULAI MAIN!
+                </button>
+            </div>
+        </div>
+
+        <!-- Overlay Game Over -->
+        <div id="gameover-overlay" class="hidden absolute inset-0 z-40 bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-4">
+            <div class="max-w-md w-full bg-slate-900 border-4 border-red-600 rounded-2xl p-6 text-center shadow-2xl">
+                <div id="go-emoji" class="text-5xl mb-2">🚨</div>
+                <h2 class="text-2xl sm:text-3xl font-black text-red-500 uppercase tracking-wide">GAME OVER</h2>
+                <h3 id="go-title" class="text-base sm:text-lg font-bold text-white mt-1 mb-2">Kena DO dari Sekolah!</h3>
+                <p id="go-desc" class="text-xs sm:text-sm text-slate-300 mb-5"></p>
+                <div class="grid grid-cols-2 gap-2.5 bg-slate-800 rounded-xl p-3 mb-5 text-xs font-mono-custom text-left">
+                    <div>Hari: <span id="go-day" class="text-amber-300 font-bold">1</span></div>
+                    <div>Pangkat: <span id="go-rank" class="text-white font-bold">Anak Baru</span></div>
+                    <div>Reputasi: <span id="go-rep" class="text-amber-400 font-bold">0</span></div>
+                    <div>Uang: <span id="go-money" class="text-emerald-400 font-bold">Rp 0</span></div>
+                </div>
+                <button onclick="resetGame()" class="comic-btn w-full bg-red-600 hover:bg-red-500 text-white font-black text-base py-3 rounded-xl uppercase tracking-wider">
+                    🔄 MAIN LAGI
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ============================================================
+        // 1. AUDIO EFEK SEDERHANA (Web Audio API - Tanpa File Luar)
+        // ============================================================
+        let audioCtx = null;
+        let soundEnabled = true;
+
+        function playTone(freq, type = 'sine', duration = 0.12, vol = 0.08) {
+            if (!soundEnabled) return;
+            try {
+                if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + duration);
+            } catch (e) {}
+        }
+
+        function toggleSound() {
+            soundEnabled = !soundEnabled;
+            document.getElementById('btn-mute').innerText = soundEnabled ? '🔊' : '🔇';
+        }
+
+        // ============================================================
+        // 2. STATE GAME & SISTEM HUD
+        // ============================================================
+        const timeLabels = ["PAGI", "SIANG", "SORE"];
+        let gameState = {
+            started: false,
+            gameOver: false,
+            day: 1,
+            timeIdx: 0,
+            actionsCount: 0,
+            money: 25000,
+            rep: 15,
+            stamina: 100,
+            mood: 80,
+            bk: 10,
+            activeZone: null,
+            bkCooldown: 0
+        };
+
+        function getRank(rep) {
+            if (rep < 20) return "Anak Baru";
+            if (rep < 40) return "Jagoan Kantin";
+            if (rep < 65) return "Pentolan Kelas";
+            if (rep < 85) return "Bos Parkiran";
+            return "Legenda Koridor";
+        }
+
+        function formatRp(n) {
+            return "Rp " + Math.max(0, Math.round(n)).toLocaleString("id-ID");
+        }
+
+        function showToast(msg, color = "bg-slate-900/95 border-amber-400 text-white") {
+            const container = document.getElementById("toast-container");
+            const el = document.createElement("div");
+            el.className = `toast-anim px-3.5 py-1.5 rounded-xl border-2 text-xs sm:text-sm font-bold shadow-xl text-center ${color}`;
+            el.innerText = msg;
+            container.appendChild(el);
+            setTimeout(() => el.remove(), 2500);
+        }
+
+        function updateHUD() {
+            document.getElementById("hud-daytime").innerText = `HARI ${gameState.day} • ${timeLabels[gameState.timeIdx]}`;
+            document.getElementById("hud-rank").innerText = getRank(gameState.rep);
+            document.getElementById("hud-money").innerText = formatRp(gameState.money);
+
+            const r = Math.round(gameState.rep);
+            const s = Math.round(gameState.stamina);
+            const m = Math.round(gameState.mood);
+            const b = Math.round(gameState.bk);
+
+            document.getElementById("bar-rep").style.width = `${r}%`;
+            document.getElementById("val-rep").innerText = r;
+            document.getElementById("bar-stamina").style.width = `${s}%`;
+            document.getElementById("val-stamina").innerText = s;
+            document.getElementById("bar-mood").style.width = `${m}%`;
+            document.getElementById("val-mood").innerText = m;
+            document.getElementById("bar-bk").style.width = `${b}%`;
+            document.getElementById("val-bk").innerText = b;
+        }
+
+        function clampStats() {
+            gameState.rep = Math.max(0, Math.min(100, gameState.rep));
+            gameState.stamina = Math.max(0, Math.min(100, gameState.stamina));
+            gameState.mood = Math.max(0, Math.min(100, gameState.mood));
+            gameState.bk = Math.max(0, Math.min(100, gameState.bk));
+            gameState.money = Math.max(0, gameState.money);
+        }
+
+        function checkGameOver() {
+            if (gameState.gameOver) return;
+            let title = "", desc = "", emoji = "💀";
+            if (gameState.bk >= 100) {
+                title = "Kena DO dari Sekolah!";
+                desc = "Kecurigaan Guru BK mencapai 100%. Surat pemanggilan orang tua sudah keluar!";
+                emoji = "🚨";
+            } else if (gameState.stamina <= 0) {
+                title = "Tumbang di Lapangan!";
+                desc = "Staminamu habis total dan pingsan di depan tiang bendera. Harus dibawa ke UKS!";
+                emoji = "🚑";
+            } else if (gameState.mood <= 0) {
+                title = "Stres Berat!";
+                desc = "Mood anjlok parah! Kamu memutuskan bolos seminggu penuh dan kena sanksi sekolah.";
+                emoji = "😵";
+            }
+
+            if (title) {
+                gameState.gameOver = true;
+                playTone(160, 'sawtooth', 0.4, 0.12);
+                document.getElementById("go-emoji").innerText = emoji;
+                document.getElementById("go-title").innerText = title;
+                document.getElementById("go-desc").innerText = desc;
+                document.getElementById("go-day").innerText = gameState.day;
+                document.getElementById("go-rank").innerText = getRank(gameState.rep);
+                document.getElementById("go-rep").innerText = Math.round(gameState.rep);
+                document.getElementById("go-money").innerText = formatRp(gameState.money);
+                document.getElementById("gameover-overlay").classList.remove("hidden");
+            }
+        }
+
+        function advanceTime() {
+            gameState.actionsCount++;
+            if (gameState.actionsCount % 2 === 0) {
+                gameState.timeIdx++;
+                if (gameState.timeIdx >= timeLabels.length) {
+                    gameState.timeIdx = 0;
+                    gameState.day++;
+                    gameState.money += 15000;
+                    gameState.stamina = Math.min(100, gameState.stamina + 25);
+                    showToast(`☀️ Hari ke-${gameState.day}! Uang saku +Rp 15.000`, "bg-amber-500/95 border-white text-slate-950");
+                }
+            }
+        }
+
+        function startGame() {
+            gameState.started = true;
+            document.getElementById("start-overlay").classList.add("hidden");
+            playTone(523, 'triangle', 0.15, 0.1);
+            showToast("🚀 Selamat datang di SMA Garuda! Hati-hati Guru BK!", "bg-slate-900/95 border-amber-400 text-amber-300");
+        }
+
+        function resetGame() {
+            gameState = {
+                started: true,
+                gameOver: false,
+                day: 1,
+                timeIdx: 0,
+                actionsCount: 0,
+                money: 25000,
+                rep: 15,
+                stamina: 100,
+                mood: 80,
+                bk: 10,
+                activeZone: null,
+                bkCooldown: 0
+            };
+            player.position.set(0, 0, 8);
+            player.rotation.y = Math.PI;
+            bkNpc.position.set(-10, 0, -2);
+            document.getElementById("gameover-overlay").classList.add("hidden");
+            document.getElementById("start-overlay").classList.add("hidden");
+            updateHUD();
+            showToast("🔄 Permainan dimulai ulang!", "bg-slate-900/95 border-sky-400 text-sky-300");
+        }
+
+        // ============================================================
+        // 3. SETUP THREE.JS SCENE (Lingkungan Sekolah Indonesia 3D)
+        // ============================================================
+        const frameEl = document.getElementById("game-frame");
+        const container = document.getElementById("canvas-container");
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x6ec6ff);
+        scene.fog = new THREE.Fog(0x6ec6ff, 35, 80);
+
+        const camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 150);
+        camera.position.set(0, 12, 22);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        container.appendChild(renderer.domElement);
+
+        function resizeRenderer() {
+            const w = frameEl.clientWidth || 1280;
+            const h = frameEl.clientHeight || 720;
+            renderer.setSize(w, h, false);
+            camera.aspect = w / h;
+            camera.updateProjectionMatrix();
+        }
+        window.addEventListener('resize', resizeRenderer);
+        resizeRenderer();
+
+        // Pencahayaan cerah
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.65);
+        scene.add(ambientLight);
+
+        const sunLight = new THREE.DirectionalLight(0xfff5e4, 0.9);
+        sunLight.position.set(18, 30, 20);
+        sunLight.castShadow = true;
+        sunLight.shadow.mapSize.width = 1024;
+        sunLight.shadow.mapSize.height = 1024;
+        sunLight.shadow.camera.near = 5;
+        sunLight.shadow.camera.far = 75;
+        const d = 28;
+        sunLight.shadow.camera.left = -d;
+        sunLight.shadow.camera.right = d;
+        sunLight.shadow.camera.top = d;
+        sunLight.shadow.camera.bottom = -d;
+        scene.add(sunLight);
+
+        // Helper membuat tekstur papan nama (CanvasTexture)
+        function createSignTexture(text, bgColor = "#1e293b", textColor = "#ffffff", borderColor = "#facc15") {
+            const c = document.createElement("canvas");
+            c.width = 512;
+            c.height = 128;
+            const ctx = c.getContext("2d");
+            ctx.fillStyle = bgColor;
+            ctx.fillRect(0, 0, c.width, c.height);
+            ctx.strokeStyle = borderColor;
+            ctx.lineWidth = 10;
+            ctx.strokeRect(5, 5, c.width - 10, c.height - 10);
+            ctx.fillStyle = textColor;
+            ctx.font = "900 44px Inter, sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(text, c.width / 2, c.height / 2);
+            return new THREE.CanvasTexture(c);
+        }
+
+        // Lantai halaman sekolah
+        const ground = new THREE.Mesh(
+            new THREE.BoxGeometry(56, 0.5, 42),
+            new THREE.MeshStandardMaterial({ color: 0x4ade80 }) // Rumput hijau
+        );
+        ground.position.y = -0.25;
+        ground.receiveShadow = true;
+        scene.add(ground);
+
+        // Lapangan upacara / basket di tengah
+        const court = new THREE.Mesh(
+            new THREE.BoxGeometry(20, 0.08, 14),
+            new THREE.MeshStandardMaterial({ color: 0x94a3b8 })
+        );
+        court.position.set(0, 0.02, 2);
+        court.receiveShadow = true;
+        scene.add(court);
+
+        // Garis lapangan putih
+        const courtLine = new THREE.Mesh(
+            new THREE.BoxGeometry(19.2, 0.09, 0.25),
+            new THREE.MeshStandardMaterial({ color: 0xffffff })
+        );
+        courtLine.position.set(0, 0.03, 2);
+        scene.add(courtLine);
+
+        // Tiang bendera Merah Putih di depan gedung
+        const flagPole = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.12, 0.16, 10, 8),
+            new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.4 })
+        );
+        flagPole.position.set(0, 5, -5.5);
+        flagPole.castShadow = true;
+        scene.add(flagPole);
+
+        const flagGroup = new THREE.Group();
+        flagGroup.position.set(0, 9.2, -5.5);
+        const flagRed = new THREE.Mesh(
+            new THREE.BoxGeometry(2.4, 0.75, 0.06),
+            new THREE.MeshStandardMaterial({ color: 0xef4444 })
+        );
+        flagRed.position.set(1.2, 0.37, 0);
+        const flagWhite = new THREE.Mesh(
+            new THREE.BoxGeometry(2.4, 0.75, 0.06),
+            new THREE.MeshStandardMaterial({ color: 0xffffff })
+        );
+        flagWhite.position.set(1.2, -0.37, 0);
+        flagGroup.add(flagRed, flagWhite);
+        scene.add(flagGroup);
+
+        // Gedung Sekolah (Belakang)
+        const building = new THREE.Mesh(
+            new THREE.BoxGeometry(36, 7, 8),
+            new THREE.MeshStandardMaterial({ color: 0xfef3c7 }) // Dinding krem
+        );
+        building.position.set(0, 3.5, -15);
+        building.castShadow = true;
+        building.receiveShadow = true;
+        scene.add(building);
+
+        // Atap merah genteng sekolah
+        const roof = new THREE.Mesh(
+            new THREE.ConeGeometry(27, 4, 4),
+            new THREE.MeshStandardMaterial({ color: 0xb91c1c })
+        );
+        roof.rotation.y = Math.PI / 4;
+        roof.scale.set(1, 0.65, 0.32);
+        roof.position.set(0, 8.2, -15);
+        roof.castShadow = true;
+        scene.add(roof);
+
+        // Papan Nama "SMA GARUDA"
+        const schoolSign = new THREE.Mesh(
+            new THREE.PlaneGeometry(10, 2.2),
+            new THREE.MeshBasicMaterial({ map: createSignTexture("SMA GARUDA", "#0f172a", "#facc15", "#ef4444") })
+        );
+        schoolSign.position.set(0, 6.2, -10.95);
+        scene.add(schoolSign);
+
+        // Jendela & Pintu Kelas
+        for (let i = -12; i <= 12; i += 6) {
+            if (Math.abs(i) < 3) continue; // Tengah untuk pintu utama
+            const win = new THREE.Mesh(
+                new THREE.BoxGeometry(3.2, 1.8, 0.15),
+                new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.2 })
+            );
+            win.position.set(i, 3.6, -10.98);
+            scene.add(win);
+        }
+        const door = new THREE.Mesh(
+            new THREE.BoxGeometry(3, 3.4, 0.2),
+            new THREE.MeshStandardMaterial({ color: 0x78350f })
+        );
+        door.position.set(0, 1.7, -10.98);
+        scene.add(door);
+
+        // Pagar keliling sekolah
+        const fenceMat = new THREE.MeshStandardMaterial({ color: 0x334155 });
+        const fenceLeft = new THREE.Mesh(new THREE.BoxGeometry(0.6, 2.2, 42), fenceMat);
+        fenceLeft.position.set(-28, 1.1, 0);
+        const fenceRight = new THREE.Mesh(new THREE.BoxGeometry(0.6, 2.2, 42), fenceMat);
+        fenceRight.position.set(28, 1.1, 0);
+        const fenceFrontL = new THREE.Mesh(new THREE.BoxGeometry(22, 2.2, 0.6), fenceMat);
+        fenceFrontL.position.set(-17, 1.1, 21);
+        const fenceFrontR = new THREE.Mesh(new THREE.BoxGeometry(22, 2.2, 0.6), fenceMat);
+        fenceFrontR.position.set(17, 1.1, 21);
+        scene.add(fenceLeft, fenceRight, fenceFrontL, fenceFrontR);
+
+        // Dekorasi Kantin (Kiri)
+        const kantinRoof = new THREE.Mesh(
+            new THREE.BoxGeometry(7, 0.6, 6),
+            new THREE.MeshStandardMaterial({ color: 0xf97316 })
+        );
+        kantinRoof.position.set(-16, 4.2, 2);
+        kantinRoof.castShadow = true;
+        scene.add(kantinRoof);
+        const kantinCounter = new THREE.Mesh(
+            new THREE.BoxGeometry(5.5, 1.6, 2),
+            new THREE.MeshStandardMaterial({ color: 0x92400e })
+        );
+        kantinCounter.position.set(-16, 0.8, 1.5);
+        kantinCounter.castShadow = true;
+        scene.add(kantinCounter);
+
+        // Dekorasi Pohon Tongkrongan (Kanan Belakang)
+        const trunk = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.6, 0.9, 4.5, 8),
+            new THREE.MeshStandardMaterial({ color: 0x713f12 })
+        );
+        trunk.position.set(16, 2.25, -4);
+        trunk.castShadow = true;
+        scene.add(trunk);
+        const leaves = new THREE.Mesh(
+            new THREE.DodecahedronGeometry(3.8),
+            new THREE.MeshStandardMaterial({ color: 0x15803d })
+        );
+        leaves.position.set(16, 5.5, -4);
+        leaves.castShadow = true;
+        scene.add(leaves);
+
+        // Dekorasi Motor Parkiran (Kanan Depan)
+        for (let i = 0; i < 3; i++) {
+            const bike = new THREE.Mesh(
+                new THREE.BoxGeometry(0.9, 1.1, 2.1),
+                new THREE.MeshStandardMaterial({ color: [0xef4444, 0x3b82f6, 0x10b981][i] })
+            );
+            bike.position.set(15 + i * 2.1, 0.55, 11);
+            bike.castShadow = true;
+            scene.add(bike);
+        }
+
+        // ============================================================
+        // 4. ZONA INTERAKTIF (Beacon & Ring Berwarna)
+        // ============================================================
+        const zones = [
+            {
+                id: "kantin",
+                name: "Kantin Bu Sri",
+                actionLabel: "Beli Gorengan",
+                icon: "🍟",
+                pos: new THREE.Vector3(-15, 0, 5.5),
+                radius: 3.8,
+                color: 0xf97316,
+                signText: "KANTIN BU SRI",
+                forbidden: false
+            },
+            {
+                id: "tongkrongan",
+                name: "Pohon Tongkrongan",
+                actionLabel: "Cabut / Nongkrong",
+                icon: "🌳",
+                pos: new THREE.Vector3(15.5, 0, -2),
+                radius: 4.0,
+                color: 0x84cc16,
+                signText: "TONGKRONGAN",
+                forbidden: true
+            },
+            {
+                id: "kelas",
+                name: "Ruang Kelas",
+                actionLabel: "Masuk Kelas",
+                icon: "📚",
+                pos: new THREE.Vector3(0, 0, -8.2),
+                radius: 3.6,
+                color: 0x38bdf8,
+                signText: "KELAS XII IPA",
+                forbidden: false
+            },
+            {
+                id: "parkiran",
+                name: "Gerbang / Parkiran",
+                actionLabel: "Cari Duit",
+                icon: "🛵",
+                pos: new THREE.Vector3(14, 0, 14),
+                radius: 3.8,
+                color: 0xfacc15,
+                signText: "PARKIRAN / CUAN",
+                forbidden: false
+            }
+        ];
+
+        const beacons = [];
+        zones.forEach(z => {
+            // Ring lantai
+            const ring = new THREE.Mesh(
+                new THREE.RingGeometry(z.radius - 0.35, z.radius, 32),
+                new THREE.MeshBasicMaterial({ color: z.color, side: THREE.DoubleSide })
+            );
+            ring.rotation.x = -Math.PI / 2;
+            ring.position.set(z.pos.x, 0.08, z.pos.z);
+            scene.add(ring);
+
+            // Beacon melayang (berlian)
+            const beacon = new THREE.Mesh(
+                new THREE.OctahedronGeometry(0.65),
+                new THREE.MeshStandardMaterial({ color: z.color, emissive: z.color, emissiveIntensity: 0.45 })
+            );
+            beacon.position.set(z.pos.x, 2.8, z.pos.z);
+            scene.add(beacon);
+            beacons.push({ mesh: beacon, baseY: 2.8, offset: Math.random() * Math.PI * 2 });
+
+            // Papan nama melayang
+            const sign = new THREE.Mesh(
+                new THREE.PlaneGeometry(4.5, 1.1),
+                new THREE.MeshBasicMaterial({ map: createSignTexture(z.signText, "#0f172a", "#ffffff", "#" + z.color.toString(16).padStart(6, '0')), side: THREE.DoubleSide })
+            );
+            sign.position.set(z.pos.x, 4.2, z.pos.z);
+            scene.add(sign);
+        });
+
+        // ============================================================
+        // 5. KARAKTER PEMAIN 3D (Berandalan SMA) & NPC GURU BK
+        // ============================================================
+        function createCharacter({ shirtColor, pantsColor, hairColor, isBK = false }) {
+            const g = new THREE.Group();
+
+            // Badan (Kemeja)
+            const body = new THREE.Mesh(
+                new THREE.BoxGeometry(1.1, 1.35, 0.6),
+                new THREE.MeshStandardMaterial({ color: shirtColor })
+            );
+            body.position.y = 1.65;
+            body.castShadow = true;
+            g.add(body);
+
+            // Dasi merah kecil untuk murid
+            if (!isBK) {
+                const tie = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.16, 0.55, 0.08),
+                    new THREE.MeshStandardMaterial({ color: 0xef4444 })
+                );
+                tie.position.set(0, 1.9, 0.32);
+                g.add(tie);
+            }
+
+            // Kepala
+            const head = new THREE.Mesh(
+                new THREE.BoxGeometry(0.85, 0.85, 0.85),
+                new THREE.MeshStandardMaterial({ color: 0xfcd5b5 })
+            );
+            head.position.y = 2.75;
+            head.castShadow = true;
+            g.add(head);
+
+            // Rambut
+            const hair = new THREE.Mesh(
+                new THREE.BoxGeometry(0.95, 0.38, 0.95),
+                new THREE.MeshStandardMaterial({ color: hairColor })
+            );
+            hair.position.set(0, 3.15, isBK ? -0.05 : -0.1);
+            g.add(hair);
+
+            // Kacamata & kumis untuk Guru BK
+            if (isBK) {
+                const mustache = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.45, 0.12, 0.08),
+                    new THREE.MeshStandardMaterial({ color: 0x1e293b })
+                );
+                mustache.position.set(0, 2.55, 0.44);
+                g.add(mustache);
+                const glasses = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.68, 0.18, 0.08),
+                    new THREE.MeshStandardMaterial({ color: 0x0f172a })
+                );
+                glasses.position.set(0, 2.8, 0.44);
+                g.add(glasses);
+            }
+
+            // Lengan Kiri & Kanan
+            const armGeo = new THREE.BoxGeometry(0.32, 1.15, 0.32);
+            const armMat = new THREE.MeshStandardMaterial({ color: shirtColor });
+            const leftArm = new THREE.Mesh(armGeo, armMat);
+            leftArm.position.set(-0.76, 1.7, 0);
+            leftArm.castShadow = true;
+            const rightArm = new THREE.Mesh(armGeo, armMat);
+            rightArm.position.set(0.76, 1.7, 0);
+            rightArm.castShadow = true;
+            g.add(leftArm, rightArm);
+
+            // Kaki Kiri & Kanan
+            const legGeo = new THREE.BoxGeometry(0.4, 1.0, 0.42);
+            const legMat = new THREE.MeshStandardMaterial({ color: pantsColor });
+            const leftLeg = new THREE.Mesh(legGeo, legMat);
+            leftLeg.position.set(-0.28, 0.5, 0);
+            leftLeg.castShadow = true;
+            const rightLeg = new THREE.Mesh(legGeo, legMat);
+            rightLeg.position.set(0.28, 0.5, 0);
+            rightLeg.castShadow = true;
+            g.add(leftLeg, rightLeg);
+
+            g.userData = { leftArm, rightArm, leftLeg, rightLeg };
+            return g;
+        }
+
+        // Pemain: Kemeja putih, celana abu-abu SMA
+        const player = createCharacter({ shirtColor: 0xffffff, pantsColor: 0x64748b, hairColor: 0x1e293b, isBK: false });
+        player.position.set(0, 0, 8);
+        player.rotation.y = Math.PI;
+        scene.add(player);
+
+        // NPC Guru BK: Baju cokelat/korpri dengan ring pandang merah
+        const bkNpc = createCharacter({ shirtColor: 0x92400e, pantsColor: 0x451a03, hairColor: 0x334155, isBK: true });
+        bkNpc.position.set(-10, 0, -2);
+        scene.add(bkNpc);
+
+        const bkSightRadius = 5.2;
+        const bkRing = new THREE.Mesh(
+            new THREE.CircleGeometry(bkSightRadius, 32),
+            new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.22, side: THREE.DoubleSide })
+        );
+        bkRing.rotation.x = -Math.PI / 2;
+        bkRing.position.y = 0.09;
+        bkNpc.add(bkRing);
+
+        // Rute patroli Guru BK
+        const patrolPoints = [
+            new THREE.Vector3(-11, 0, -2),
+            new THREE.Vector3(10, 0, -2),
+            new THREE.Vector3(10, 0, 8),
+            new THREE.Vector3(-11, 0, 8)
+        ];
+        let patrolIdx = 1;
+
+        // ============================================================
+        // 6. KONTROL (Virtual Joystick + Keyboard + Tombol Aksi/Lari)
+        // ============================================================
+        const keys = {};
+        let isSprintingBtn = false;
+        let joyVec = { x: 0, y: 0 };
+        let joyActive = false;
+
+        window.addEventListener("keydown", e => {
+            const k = e.key.toLowerCase();
+            keys[k] = true;
+            if ((k === "e" || k === " ") && gameState.started && !gameState.gameOver) {
+                e.preventDefault();
+                triggerAction();
+            }
+        });
+        window.addEventListener("keyup", e => {
+            keys[e.key.toLowerCase()] = false;
+        });
+
+        // Tombol Lari (Touch/Mouse)
+        const btnSprint = document.getElementById("btn-sprint");
+        const startSprint = (e) => { e.preventDefault(); isSprintingBtn = true; };
+        const endSprint = (e) => { e.preventDefault(); isSprintingBtn = false; };
+        btnSprint.addEventListener("touchstart", startSprint, { passive: false });
+        btnSprint.addEventListener("touchend", endSprint, { passive: false });
+        btnSprint.addEventListener("mousedown", startSprint);
+        window.addEventListener("mouseup", () => { isSprintingBtn = false; });
+
+        // Virtual Joystick (Touch & Mouse)
+        const joyZone = document.getElementById("joystick-zone");
+        const joyKnob = document.getElementById("joystick-knob");
+
+        function updateJoystick(clientX, clientY) {
+            const rect = joyZone.getBoundingClientRect();
+            const cx = rect.left + rect.width / 2;
+            const cy = rect.top + rect.height / 2;
+            const maxR = rect.width * 0.36;
+            let dx = clientX - cx;
+            let dy = clientY - cy;
+            const dist = Math.hypot(dx, dy);
+            if (dist > maxR) {
+                dx = (dx / dist) * maxR;
+                dy = (dy / dist) * maxR;
+            }
+            joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+            joyVec.x = dx / maxR;
+            joyVec.y = dy / maxR;
+        }
+
+        function resetJoystick() {
+            joyActive = false;
+            joyVec.x = 0;
+            joyVec.y = 0;
+            joyKnob.style.transform = `translate(0px, 0px)`;
+        }
+
+        joyZone.addEventListener("touchstart", e => {
+            e.preventDefault();
+            joyActive = true;
+            updateJoystick(e.touches[0].clientX, e.touches[0].clientY);
+        }, { passive: false });
+        joyZone.addEventListener("touchmove", e => {
+            if (!joyActive) return;
+            e.preventDefault();
+            updateJoystick(e.touches[0].clientX, e.touches[0].clientY);
+        }, { passive: false });
+        joyZone.addEventListener("touchend", e => {
+            e.preventDefault();
+            resetJoystick();
+        }, { passive: false });
+
+        joyZone.addEventListener("mousedown", e => {
+            joyActive = true;
+            updateJoystick(e.clientX, e.clientY);
+        });
+        window.addEventListener("mousemove", e => {
+            if (!joyActive) return;
+            updateJoystick(e.clientX, e.clientY);
+        });
+        window.addEventListener("mouseup", () => {
+            if (joyActive) resetJoystick();
+        });
+
+        // ============================================================
+        // 7. EKSEKUSI AKSI DI ZONA INTERAKTIF
+        // ============================================================
+        function triggerAction() {
+            if (!gameState.started || gameState.gameOver || !gameState.activeZone) return;
+            const z = gameState.activeZone;
+
+            if (z.id === "kantin") {
+                if (gameState.money < 10000) {
+                    showToast("💸 Uang nggak cukup buat gorengan (butuh Rp 10rb)!", "bg-red-600/95 border-white text-white");
+                    playTone(200, 'sawtooth', 0.15, 0.08);
+                    return;
+                }
+                gameState.money -= 10000;
+                gameState.stamina += 35;
+                gameState.mood += 20;
+                showToast("🍟 Beli gorengan & es teh! Stamina +35, Mood +20", "bg-orange-500/95 border-white text-slate-950");
+                playTone(587, 'sine', 0.15, 0.1);
+            } else if (z.id === "tongkrongan") {
+                gameState.rep += 16;
+                gameState.mood += 15;
+                gameState.stamina -= 10;
+                gameState.bk += 18;
+                showToast("🌳 Nongkrong & cabut! Reputasi +16, Mood +15, BK +18", "bg-lime-500/95 border-white text-slate-950");
+                playTone(440, 'triangle', 0.18, 0.1);
+            } else if (z.id === "kelas") {
+                gameState.bk -= 22;
+                gameState.mood -= 12;
+                gameState.stamina -= 10;
+                showToast("📚 Pura-pura rajin di kelas! Kecurigaan BK -22", "bg-sky-500/95 border-white text-slate-950");
+                playTone(392, 'sine', 0.15, 0.08);
+            } else if (z.id === "parkiran") {
+                const earned = 15000 + Math.floor(Math.random() * 15000);
+                gameState.money += earned;
+                gameState.stamina -= 18;
+                gameState.rep += 5;
+                showToast(`🛵 Bantu parkir & jualan! Dapat +${formatRp(earned)}`, "bg-amber-400/95 border-white text-slate-950");
+                playTone(659, 'triangle', 0.18, 0.1);
+            }
+
+            advanceTime();
+            clampStats();
+            updateHUD();
+            checkGameOver();
+        }
+
+        // ============================================================
+        // 8. LOOP ANIMASI UTAMA (60 FPS)
+        // ============================================================
+        const clock = new THREE.Clock();
+        let walkCycle = 0;
+        let bkWalkCycle = 0;
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            const t = clock.getElapsedTime();
+
+            // Animasi bendera berkibar & beacon melayang
+            flagGroup.rotation.y = Math.sin(t * 3.5) * 0.18;
+            beacons.forEach(b => {
+                b.mesh.position.y = b.baseY + Math.sin(t * 2.5 + b.offset) * 0.35;
+                b.mesh.rotation.y += dt * 1.8;
+            });
+
+            if (gameState.started && !gameState.gameOver) {
+                // Input gerak (gabung joystick & keyboard)
+                let ix = joyVec.x;
+                let iy = joyVec.y;
+                if (keys["a"] || keys["arrowleft"]) ix -= 1;
+                if (keys["d"] || keys["arrowright"]) ix += 1;
+                if (keys["w"] || keys["arrowup"]) iy -= 1;
+                if (keys["s"] || keys["arrowdown"]) iy += 1;
+
+                const mag = Math.hypot(ix, iy);
+                const sprinting = (keys["shift"] || isSprintingBtn) && gameState.stamina > 5;
+                const speed = sprinting ? 12.5 : 7.5;
+
+                if (mag > 0.1) {
+                    const nx = ix / Math.max(1, mag);
+                    const ny = iy / Math.max(1, mag);
+                    player.position.x = Math.max(-25.5, Math.min(25.5, player.position.x + nx * speed * dt));
+                    player.position.z = Math.max(-9.8, Math.min(18.5, player.position.z + ny * speed * dt));
+
+                    // Rotasi hadap arah gerak
+                    const targetAngle = Math.atan2(nx, ny);
+                    player.rotation.y = targetAngle;
+
+                    // Animasi ayun lengan & kaki
+                    walkCycle += dt * (sprinting ? 14 : 9);
+                    const swing = Math.sin(walkCycle) * 0.55;
+                    player.userData.leftArm.rotation.x = swing;
+                    player.userData.rightArm.rotation.x = -swing;
+                    player.userData.leftLeg.rotation.x = -swing;
+                    player.userData.rightLeg.rotation.x = swing;
+
+                    if (sprinting) {
+                        gameState.stamina = Math.max(0, gameState.stamina - 6 * dt);
+                        updateHUD();
+                    }
+                } else {
+                    player.userData.leftArm.rotation.x *= 0.85;
+                    player.userData.rightArm.rotation.x *= 0.85;
+                    player.userData.leftLeg.rotation.x *= 0.85;
+                    player.userData.rightLeg.rotation.x *= 0.85;
+                }
+
+                // Cek zona interaktif terdekat
+                let nearest = null;
+                for (const z of zones) {
+                    if (player.position.distanceTo(z.pos) <= z.radius) {
+                        nearest = z;
+                        break;
+                    }
+                }
+                gameState.activeZone = nearest;
+                const btnAct = document.getElementById("btn-action");
+                if (nearest) {
+                    btnAct.disabled = false;
+                    btnAct.classList.remove("bg-slate-500", "opacity-60");
+                    btnAct.classList.add("bg-amber-400", "text-slate-950", "scale-105");
+                    document.getElementById("action-icon").innerText = nearest.icon;
+                    document.getElementById("action-label").innerText = nearest.actionLabel;
+                } else {
+                    btnAct.disabled = true;
+                    btnAct.classList.add("bg-slate-500", "opacity-60");
+                    btnAct.classList.remove("bg-amber-400", "text-slate-950", "scale-105");
+                    document.getElementById("action-icon").innerText = "✋";
+                    document.getElementById("action-label").innerText = "AKSI";
+                }
+
+                // Patroli NPC Guru BK
+                const targetPt = patrolPoints[patrolIdx];
+                const toTarget = new THREE.Vector3().subVectors(targetPt, bkNpc.position);
+                toTarget.y = 0;
+                const distToPt = toTarget.length();
+                if (distToPt < 0.6) {
+                    patrolIdx = (patrolIdx + 1) % patrolPoints.length;
+                } else {
+                    toTarget.normalize();
+                    bkNpc.position.addScaledVector(toTarget, 4.2 * dt);
+                    bkNpc.rotation.y = Math.atan2(toTarget.x, toTarget.z);
+                    bkWalkCycle += dt * 7;
+                    const s = Math.sin(bkWalkCycle) * 0.4;
+                    bkNpc.userData.leftArm.rotation.x = s;
+                    bkNpc.userData.rightArm.rotation.x = -s;
+                    bkNpc.userData.leftLeg.rotation.x = -s;
+                    bkNpc.userData.rightLeg.rotation.x = s;
+                }
+
+                // Deteksi pemain oleh Guru BK
+                const distBK = player.position.distanceTo(bkNpc.position);
+                const alertEl = document.getElementById("bk-alert");
+                if (gameState.bkCooldown > 0) gameState.bkCooldown -= dt;
+
+                const isSuspicious = gameState.bk >= 30 || (nearest && nearest.forbidden);
+                if (distBK < bkSightRadius && isSuspicious) {
+                    alertEl.classList.remove("hidden");
+                    if (gameState.bkCooldown <= 0) {
+                        gameState.bk += 12;
+                        gameState.mood -= 6;
+                        gameState.bkCooldown = 1.6;
+                        showToast("🚨 Ketahuan Guru BK! Kecurigaan +12", "bg-red-600/95 border-white text-white");
+                        playTone(220, 'square', 0.2, 0.1);
+                        clampStats();
+                        updateHUD();
+                        checkGameOver();
+                    }
+                } else {
+                    alertEl.classList.add("hidden");
+                }
+            }
+
+            // Kamera mengikuti pemain dengan halus
+            const camTargetX = player.position.x * 0.65;
+            const camTargetZ = player.position.z + 15.5;
+            camera.position.x += (camTargetX - camera.position.x) * 0.08;
+            camera.position.y += (12.5 - camera.position.y) * 0.08;
+            camera.position.z += (camTargetZ - camera.position.z) * 0.08;
+            camera.lookAt(player.position.x * 0.6, 1.5, player.position.z - 2);
+
+            renderer.render(scene, camera);
+        }
+
+        window.onload = function() {
+            updateHUD();
+            animate();
+        };
+    </script>
+</body>
+</html>
